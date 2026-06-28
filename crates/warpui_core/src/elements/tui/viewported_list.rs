@@ -297,26 +297,6 @@ where
         self.handle.set_state(next);
         true
     }
-
-    fn scroll_home(&self) -> bool {
-        let anchor = self
-            .index
-            .with_cursor(TuiViewportIndexPosition::Start, |cursor| {
-                cursor.item().map(|item| TuiViewportAnchor {
-                    item_id: item.id,
-                    row_offset: 0,
-                })
-            });
-        let Some(anchor) = anchor else {
-            return false;
-        };
-        let next = TuiViewportScrollState::Anchored(anchor);
-        if self.handle.state() == next {
-            return false;
-        }
-        self.handle.set_state(next);
-        true
-    }
 }
 
 impl<Index, RenderItem> TuiElement for TuiViewportedList<Index, RenderItem>
@@ -393,22 +373,6 @@ where
             Event::ScrollWheel {
                 position, delta, ..
             } if contains(area, *position) => self.scroll_by(-((delta.y() as isize) * WHEEL_STEP)),
-            Event::KeyDown { keystroke, .. } => {
-                let page = area.height.saturating_sub(1).max(1) as isize;
-                match keystroke.key.as_str() {
-                    "down" => self.scroll_by(1),
-                    "up" => self.scroll_by(-1),
-                    "pagedown" => self.scroll_by(page),
-                    "pageup" => self.scroll_by(-page),
-                    "home" => self.scroll_home(),
-                    "end" => {
-                        let changed = !self.handle.is_following_bottom();
-                        self.handle.follow_bottom();
-                        changed
-                    }
-                    _ => false,
-                }
-            }
             _ => false,
         }
     }

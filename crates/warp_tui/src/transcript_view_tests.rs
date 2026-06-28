@@ -1,12 +1,19 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use parking_lot::FairMutex;
 use warp::tui_export::{
     AIAgentExchangeId, AIConversationId, BlockHeightItem, BlocklistAIHistoryModel, TerminalModel,
 };
+use warpui::event::ModifiersState;
+use warpui::geometry::vector::Vector2F;
 use warpui::platform::WindowStyle;
-use warpui::{AddWindowOptions, App, EntityId};
-use warpui_core::elements::tui::{TuiBufferExt, TuiRect};
+use warpui::{AddWindowOptions, App, EntityId, Event, TuiView};
+use warpui_core::elements::tui::{
+    TuiBuffer, TuiBufferExt, TuiConstraint, TuiElement, TuiEventContext, TuiLayoutContext, TuiRect,
+    TuiSize,
+};
+use warpui_core::keymap::Keystroke;
 use warpui_core::presenter::tui::TuiPresenter;
 
 use super::TuiTranscriptView;
@@ -97,6 +104,95 @@ fn transcript_agent_block_lifecycle_updates_canonical_rich_content() {
     });
 }
 
+#[test]
+fn transcript_view_scrolls_only_with_the_mouse_wheel() {
+    App::test((), |mut app| async move {
+        app.add_singleton_model(|_| BlocklistAIHistoryModel::default());
+        let mut terminal_model = TerminalModel::mock(None, None);
+        for index in 0..8 {
+            let command = format!("echo {index}");
+            let output = format!("{index}\r\n");
+            terminal_model.simulate_block(command.as_str(), output.as_str());
+        }
+        let terminal_model = Arc::new(FairMutex::new(terminal_model));
+        let model_for_view = terminal_model.clone();
+        let (_, transcript) = app.update(|ctx| {
+            ctx.add_tui_window(
+                AddWindowOptions {
+                    window_style: WindowStyle::NotStealFocus,
+                    ..Default::default()
+                },
+                |ctx| TuiTranscriptView::new(EntityId::new(), model_for_view, ctx),
+            )
+        });
+        let mut element = transcript.read(&app, |view, app| view.render(app));
+        let area = TuiRect::new(0, 0, 40, 4);
+
+        let bottom = render_element(&app, element.as_mut(), area);
+        assert!(transcript.read(&app, |view, _| view.viewport.is_following_bottom()));
+        let page_up = Event::KeyDown {
+            keystroke: Keystroke {
+                key: "pageup".to_owned(),
+                ..Default::default()
+            },
+            chars: String::new(),
+            details: Default::default(),
+            is_composing: false,
+        };
+        assert!(!dispatch_event(&app, element.as_mut(), area, &page_up));
+        assert_eq!(render_element(&app, element.as_mut(), area), bottom);
+
+        assert!(dispatch_scroll(&app, element.as_mut(), area, 1.0));
+        let scrolled = render_element(&app, element.as_mut(), area);
+        assert_ne!(scrolled, bottom);
+        assert!(!transcript.read(&app, |view, _| view.viewport.is_following_bottom()));
+        for _ in 0..8 {
+            dispatch_scroll(&app, element.as_mut(), area, -1.0);
+        }
+        assert_eq!(render_element(&app, element.as_mut(), area), bottom);
+        assert!(transcript.read(&app, |view, _| view.viewport.is_following_bottom()));
+    });
+}
+
+/// Lays out and renders a retained TUI element.
+fn render_element(app: &App, element: &mut dyn TuiElement, area: TuiRect) -> Vec<String> {
+    app.read(|app| {
+        let mut rendered_views = HashMap::new();
+        let mut ctx = TuiLayoutContext::with_app(app, &mut rendered_views);
+        element.layout(
+            TuiConstraint::tight(TuiSize::new(area.width, area.height)),
+            &mut ctx,
+        );
+        let mut buffer = TuiBuffer::empty(area);
+        element.render(area, &mut buffer, &mut ctx);
+        buffer.to_lines()
+    })
+}
+
+/// Dispatches a vertical wheel movement to a retained TUI element.
+fn dispatch_scroll(app: &App, element: &mut dyn TuiElement, area: TuiRect, delta_y: f32) -> bool {
+    dispatch_event(
+        app,
+        element,
+        area,
+        &Event::ScrollWheel {
+            position: Vector2F::new(f32::from(area.x), f32::from(area.y)),
+            delta: Vector2F::new(0.0, delta_y),
+            precise: false,
+            modifiers: ModifiersState::default(),
+        },
+    )
+}
+
+/// Dispatches an event to a retained TUI element.
+fn dispatch_event(app: &App, element: &mut dyn TuiElement, area: TuiRect, event: &Event) -> bool {
+    app.read(|app| {
+        let mut rendered_views = HashMap::new();
+        let mut layout_ctx = TuiLayoutContext::with_app(app, &mut rendered_views);
+        let mut event_ctx = TuiEventContext::default();
+        element.dispatch_event(event, area, &mut event_ctx, &mut layout_ctx, app)
+    })
+}
 fn rich_content_count(model: &Arc<FairMutex<TerminalModel>>) -> usize {
     model
         .lock()

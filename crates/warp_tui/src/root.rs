@@ -126,11 +126,16 @@ impl RootTuiView {
     }
 
     fn run_preview_shell_command(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(session_id) = self.model.lock().block_list().active_block().session_id() else {
-            return;
+        let (session_id, command_number) = {
+            let model = self.model.lock();
+            let block_list = model.block_list();
+            let Some(session_id) = block_list.active_block().session_id() else {
+                return;
+            };
+            (session_id, block_list.blocks().len())
         };
         ctx.emit(RootEvent::ExecuteCommand(ExecuteCommandEvent {
-            command: "echo 1".to_owned(),
+            command: format!("echo {command_number}"),
             session_id,
             workflow_id: None,
             workflow_command: None,

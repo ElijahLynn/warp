@@ -3,7 +3,7 @@
 This PR builds the first production-shaped conversation transcript view for Warp's TUI. It proves the transcript container and canonical ordering path with two intentionally simple block renderers:
 - an agent block that renders user input and streamed plain-text agent output
 - a terminal block that renders command/input and streamed terminal output
-Bare `warp-tui` launches a real TUI root column containing the transcript view. The existing `--prompt` one-shot stdout path remains unchanged. A clearly isolated preview shim maps `s` to a harmless shell command and `a` to a fixed agent prompt so terminal and agent blocks can be interleaved manually until the real input view lands.
+Bare `warp-tui` launches a real TUI root column containing the transcript view. The existing `--prompt` one-shot stdout path remains unchanged. A clearly isolated preview shim maps `s` to sequential harmless `echo <n>` shell commands and `a` to a fixed agent prompt so terminal and agent blocks can be interleaved manually until the real input view lands.
 
 Rich block content, interactive block affordances, and the full TUI input experience are outside this PR. Those features must extend the block-render boundary established here rather than alter the transcript container or introduce a TUI-specific blocklist.
 
@@ -35,7 +35,7 @@ This is runtime plumbing for the real TUI composition root, not transcript-speci
 
 ### Isolated preview shim
 Add one clearly named, self-contained preview module under `crates/warp_tui/src/`, attached at one call site in the transcript root. Until the real input view lands, it handles exactly two keys:
-- `s` emits the existing terminal command-execution intent for `echo 1`
+- `s` emits the existing terminal command-execution intent for the next sequential `echo <n>` command
 - `a` submits the fixed prompt `hello world` through `TuiConversationModel`
 
 The shim must:
@@ -97,7 +97,7 @@ Viewport scroll state is either:
 - `FollowBottom`
 - `Anchored { item_id, row_offset }`
 
-The initial state is `FollowBottom`. User scrolling away from the end produces a stable item/row anchor; an explicit End/follow-bottom action restores `FollowBottom`. Anchored item shrink clamps the row offset. If an anchored item no longer exists, the viewport safely returns to `FollowBottom`. Clear/reset also restores `FollowBottom`.
+The initial state is `FollowBottom`. Mouse-wheel input scrolls away from the end and produces a stable item/row anchor; scrolling back to the end restores `FollowBottom`. Key presses do not scroll the transcript. Anchored item shrink clamps the row offset. If an anchored item no longer exists, the viewport safely returns to `FollowBottom`. Clear/reset also restores `FollowBottom`.
 
 Each ordered-index descriptor carries a cached or estimated height and whether a view-measured height is dirty. The viewport measures only visible dirty items. Model-authoritative terminal blocks do not report height feedback; view-measured agent blocks report their full logical height separately from their visible slice element.
 
@@ -175,7 +175,7 @@ The block calculates its full logical height at the actual width, reports it for
 flowchart TD
   Init["bare warp-tui"] --> Root["TUI root column<br/>transcript child"]
   Root --> Driver["Invalidation-driven<br/>TUI driver"]
-  Shim["Temporary preview shim"] -->|s: echo 1| TerminalModel["TerminalModel"]
+  Shim["Temporary preview shim"] -->|s: echo n| TerminalModel["TerminalModel"]
   Shim -->|a: hello world| Conversation["TuiConversationModel"]
   Conversation --> History
   History["BlocklistAIHistoryEvent"] --> Transcript["TUI transcript view"]
@@ -196,7 +196,7 @@ flowchart TD
 ### Generic viewport tests
 Add unit tests alongside the generalized viewport element using fake ordered indexes and injected render functions. Verify:
 - anchor seek and traversal do not scan unrelated items
-- `FollowBottom`, anchored scrolling, Home/End, page movement, and removal fallback
+- `FollowBottom`, wheel-anchored scrolling, return-to-bottom, and removal fallback
 - the renderer receives only visible items and correct intra-item row ranges
 - scoped traversal ends before the render function runs
 - dirty-height feedback is batched and same-pass stabilization recomputes the visible range
@@ -223,10 +223,11 @@ Use `warpui::App::test` and `TuiPresenter` to verify the real transcript view:
 
 ### Manual validation
 - Run bare `cargo run -p warp_tui`; verify it enters the alternate screen and displays the transcript-only TUI root.
-- Press `s`; verify an `echo 1` terminal block and streamed output appear.
+- Press `s` repeatedly; verify sequential `echo <n>` terminal blocks and streamed output appear.
 - Press `a`; verify a `hello world` agent block and streamed plain-text output appear.
 - Alternate `s` and `a`; verify terminal and agent blocks remain interleaved in execution order.
-- Resize and scroll the terminal; verify the transcript reflows and preserves/follows its anchor as appropriate.
+- Create enough blocks to overflow the screen, then use the mouse wheel; verify the transcript preserves its anchor away from the bottom and resumes following after scrolling back to the end.
+- Resize the terminal; verify the transcript reflows and preserves/follows its anchor as appropriate.
 - Exit with Ctrl-C; verify the alternate screen and terminal mode restore cleanly.
 - Run `cargo run -p warp_tui -- --prompt "Reply with exactly: hello from tui"`; verify the existing one-shot stdout path remains unchanged.
 
