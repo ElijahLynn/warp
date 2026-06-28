@@ -5,13 +5,15 @@ use std::io::{self, Write};
 use anyhow::anyhow;
 use pathfinder_geometry::vector::Vector2F;
 use warp::tui_export::{
-    AIAgentTextSection, AIConversationId, ActiveSession, AfterBlockCompletedEvent, BannerState,
-    BlockIndex, BlocklistAIActionModel, BlocklistAIContextModel, BlocklistAIController,
-    BlocklistAIHistoryModel, BlocklistAIInputModel, ConversationSelection, ConversationStatus,
-    ConversationStatusUpdate, GetRelevantFilesController, IsSharedSessionCreator,
-    LocalTtyTerminalManager, PtyIntent, PtyIntentEvent, ServerConversationToken, ShellLaunchData,
-    TerminalManagerTrait, TerminalSurface, TerminalSurfaceInit, TerminalSurfaceResult,
+    AIAgentTextSection, AIConversationId, ActiveSession, BannerState, BlocklistAIActionModel,
+    BlocklistAIContextModel, BlocklistAIController, BlocklistAIHistoryModel, BlocklistAIInputModel,
+    ConversationSelection, ConversationStatus, ConversationStatusUpdate,
+    GetRelevantFilesController, IsSharedSessionCreator, LocalTtyTerminalManager, PtyIntent,
+    PtyIntentEvent, ServerConversationToken, ShellLaunchData, TerminalManagerTrait,
+    TerminalSurface, TerminalSurfaceInit, TerminalSurfaceResult,
 };
+#[cfg(unix)]
+use warp::tui_export::{AfterBlockCompletedEvent, BlockIndex};
 use warpui::elements::Empty;
 use warpui::platform::{TerminationMode, WindowStyle};
 use warpui::{
